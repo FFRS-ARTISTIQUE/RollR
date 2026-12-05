@@ -81,10 +81,11 @@ def init_db():
     CREATE TABLE IF NOT EXISTS patineurs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         categorie_id INTEGER NOT NULL,
+        licence INTEGER NOT NULL,
         nom TEXT NOT NULL,
         prenom TEXT NOT NULL,
         club TEXT NOT NULL,
-        ordre INTEGER NOT NULL,
+        ordre INTEGER,
         UNIQUE (categorie_id, nom, prenom, club),
         UNIQUE (categorie_id, ordre),
         FOREIGN KEY (categorie_id) REFERENCES categories(id)
@@ -97,6 +98,7 @@ def init_db():
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     categorie_id INTEGER,
     revise TEXT,
+    licence INTEGER,
     nom TEXT,
     prenom TEXT,
     club TEXT,
@@ -1169,34 +1171,52 @@ def creer_competition():
                 competition_id = comp[0]
 
             with open(path, newline="", encoding="utf-8") as f:
-                reader = csv.reader(f)
+                sample = f.read(4096)
+                f.seek(0)
+
+                try:
+                    dialect = csv.Sniffer().sniff(
+                        sample,
+                        delimiters=";,\t|"
+                    )
+                    reader = csv.reader(f, dialect)
+                except csv.Error:
+                    reader = csv.reader(f, delimiter=";")
+                next(reader, None) 
 
                 for row in reader:
                     # ===== IGNORE LIGNES VIDES =====
                     if not row or all(not cell.strip() for cell in row):
                         continue
 
-                    if len(row) < 7:
+                    if len(row) < 27:
                         continue
 
-                    try:
-                        ordre = int(row[0].strip())
-                        discipline_raw = row[1].strip().upper()
-                        categorie = row[2].strip().capitalize()
-                        nom = row[3].strip()
-                        prenom = row[4].strip().capitalize()
-                        genre = row[5].strip().upper()
-                        club = club = " ".join(m.capitalize() for m in row[6].strip().split())
+                    try:            
+                        discipline_raw = row[4].strip().upper()
+                        categorie = row[6].strip().capitalize()
+                        licence = row[8].strip()
+                        nom = row[9].strip()
+                        prenom = row[10].strip().capitalize()
+                        genre = row[16].strip().upper()
+                        club = club = " ".join(m.capitalize() for m in row[26].strip().split())
 
                         # ===== PARSE DISCIPLINE + NIVEAU =====
                         discipline = ""
                         niveau = ""
-
+                        print(
+                            "IMPORT :",
+                            discipline_raw,
+                            categorie,
+                            licence,
+                            genre,
+                            licence
+                        )
                         if "FREE" in discipline_raw:
                             discipline = "Freeskating"
-                            if "R1" in discipline_raw:
+                            if "1" in discipline_raw:
                                 niveau = "R1"
-                            elif "R2" in discipline_raw:
+                            elif "2" in discipline_raw:
                                 niveau = "R2"
 
                         elif "DANSE" in discipline_raw:
@@ -1226,9 +1246,9 @@ def creer_competition():
                         # ===== PATINEUR =====
                         try:
                             cur.execute("""
-                                INSERT INTO patineurs (categorie_id, nom, prenom, club, ordre)
+                                INSERT INTO patineurs (categorie_id, licence, nom, prenom, club)
                                 VALUES (?, ?, ?, ?, ?)
-                            """, (categorie_id, nom, prenom, club, ordre))
+                            """, (categorie_id, licence, nom, prenom, club))
                         except sqlite3.IntegrityError:
                             pass  # ignore doublons
 
@@ -1557,6 +1577,7 @@ def gerer_patineurs():
     # ================== VARIABLES ==================
     patineurs_map = {}  # index_listbox -> patineur_id
     cat_var = tk.StringVar()
+    licence_var = tk.StringVar()
     nom_var = tk.StringVar()
     prenom_var = tk.StringVar()
     club_var = tk.StringVar()
@@ -1608,15 +1629,15 @@ def gerer_patineurs():
         cat_id = next(c[0] for c in categories if c[1] == cat_var.get())
 
         cur.execute("""
-            SELECT id, nom, prenom, club, ordre
+            SELECT id, licence, nom, prenom, club, ordre
             FROM patineurs
             WHERE categorie_id = ?
             ORDER BY ordre
         """, (cat_id,))
 
-        for pid, nom, prenom, club, ordre in cur.fetchall():
+        for pid, licence, nom, prenom, club, ordre in cur.fetchall():
             index = listbox.size()
-            listbox.insert(tk.END, f"{ordre}. {nom} {prenom} {club}")
+            listbox.insert(tk.END, f"{ordre}. {nom} {prenom} {club} {licence}")
             patineurs_map[index] = pid
 
     cat_var.trace_add("write", lambda *_: refresh_list())
@@ -1634,19 +1655,19 @@ def gerer_patineurs():
             return
 
         cur.execute("""
-            SELECT nom, prenom, club, ordre
+            SELECT licence, nom, prenom, club
             FROM patineurs
             WHERE id = ?
         """, (pat_id,))
         row = cur.fetchone()
 
         if row:
-            nom, prenom, club, ordre = row
+            licence, nom, prenom, club = row
             selected_patineur_id["id"] = pat_id
+            licence_var.set(str(licence))
             nom_var.set(nom)
             prenom_var.set(prenom)
             club_var.set(club)
-            ordre_var.set(str(ordre))
 
     listbox.bind("<<ListboxSelect>>", on_select)
 
@@ -1655,10 +1676,10 @@ def gerer_patineurs():
     form.pack(pady=10)
 
     for i, (label, var) in enumerate([
+        ("Licence", licence_var),
         ("Nom", nom_var),
         ("Prénom", prenom_var),
         ("Club", club_var),
-        ("Ordre", ordre_var)
     ]):
         tk.Label(
             form, text=label,
@@ -1672,7 +1693,7 @@ def gerer_patineurs():
 
     # ===== ACTIONS =====
     def ajouter():
-        if not cat_var.get() or not nom_var.get() or not prenom_var.get() or not club_var.get() or not ordre_var.get():
+        if not cat_var.get() or not licence_var.get() or not nom_var.get() or not prenom_var.get() or not club_var.get() :
             messagebox.showerror("Erreur", "Tous les champs sont obligatoires")
             return
 
@@ -1680,9 +1701,9 @@ def gerer_patineurs():
 
         try:
             cur.execute("""
-                INSERT INTO patineurs (categorie_id, nom, prenom, club, ordre)
+                INSERT INTO patineurs (categorie_id, licence, nom, prenom, club)
                 VALUES (?, ?, ?, ?, ?)
-            """, (cat_id, nom_var.get(), prenom_var.get(), club_var.get(), int(ordre_var.get())))
+            """, (cat_id, licence_var.get(), nom_var.get(), prenom_var.get(), club_var.get()))
             conn.commit()
             refresh_list()
         except sqlite3.IntegrityError:
@@ -1696,19 +1717,19 @@ def gerer_patineurs():
         try:
             cur.execute("""
                 UPDATE patineurs
-                SET nom = ?, prenom = ?, club = ?, ordre = ?
+                SET licence = ?, nom = ?, prenom = ?, club = ?
                 WHERE id = ?
             """, (
+                licence_var.get(),
                 nom_var.get(),
                 prenom_var.get(),
                 club_var.get(),
-                int(ordre_var.get()),
                 selected_patineur_id["id"]
             ))
             conn.commit()
             refresh_list()
         except sqlite3.IntegrityError:
-            messagebox.showerror("Doublon", "Ordre ou patineur déjà existant")
+            messagebox.showerror("Doublon", "Patineur déjà existant")
 
     def supprimer():
         if not selected_patineur_id["id"]:
@@ -1742,13 +1763,13 @@ def gerer_patineurs():
                 if len(row) != 4:
                     continue
 
-                nom, prenom, club, ordre = row
+                nom, prenom, club = row
                 club = " ".join(m.capitalize() for m in club.strip().split())
                 try:
                     cur.execute("""
-                        INSERT INTO patineurs (categorie_id, nom, prenom, club, ordre)
-                        VALUES (?, ?, ?, ?, ?)
-                    """, (cat_id, nom.strip(), prenom.strip().capitalize(), club, int(ordre)))
+                        INSERT INTO patineurs (categorie_id, nom, prenom, club)
+                        VALUES (?, ?, ?, ?)
+                    """, (cat_id, nom.strip(), prenom.strip().capitalize(), club, ))
                 except sqlite3.IntegrityError:
                     pass  # ignore doublons
                 except ValueError:
@@ -1765,7 +1786,6 @@ def gerer_patineurs():
     tk.Button(btns, text="Ajouter", width=15, command=ajouter).pack(side="left", padx=5)
     tk.Button(btns, text="Modifier", width=15, command=modifier).pack(side="left", padx=5)
     tk.Button(btns, text="Supprimer", width=15, command=supprimer).pack(side="left", padx=5)
-    tk.Button(btns, text="Importer CSV", width=15, command=importer_csv).pack(side="left", padx=5)
 
     # ===== FERMER =====
     tk.Button(
@@ -1850,7 +1870,7 @@ def evaluer_categorie():
         cid, discipline, niveau, categorie, genre, competition = mapping[cat_var.get()]
 
         cur.execute("""
-            SELECT p.nom, p.prenom, p.club, p.ordre
+            SELECT p.nom, p.prenom, p.club, p.ordre, p.licence
             FROM patineurs p
             WHERE p.categorie_id = ?
               AND NOT EXISTS (
@@ -1870,7 +1890,7 @@ def evaluer_categorie():
             )
             return
 
-        nom, prenom, club, ordre = patineur
+        nom, prenom, club, ordre, licence = patineur
         conn.close()
         popup.destroy()
 
@@ -1895,7 +1915,8 @@ def evaluer_categorie():
                 nom,
                 prenom,
                 club,
-                str(ordre)
+                str(ordre),
+                str(licence)
             ], shell=False)
 
         else:
@@ -1912,7 +1933,8 @@ def evaluer_categorie():
                 nom,
                 prenom,
                 club,
-                str(ordre)
+                str(ordre),
+                str(licence)
             ], shell=False)
 
     if get("DISPLAY_SERVER"):

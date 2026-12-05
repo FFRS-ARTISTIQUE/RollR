@@ -151,7 +151,7 @@ class TravellingEngine:
         self.selected.append(value)
         
 DB_FILE = "competitions.db"
-if len(sys.argv) < 9:
+if len(sys.argv) < 10:
     messagebox.showerror(
         "Erreur de lancement",
         "DANSE_REG ne peut pas être lancé directement.\n\nVeuillez passer par le fichier RollR."
@@ -166,6 +166,7 @@ PATINEUR_NOM = sys.argv[5]
 PATINEUR_PRENOM = sys.argv[6]
 PATINEUR_CLUB = sys.argv[7]
 ORDRE_PASSAGE = sys.argv[8]
+LICENCE = sys.argv[9]
 
 rules = None
 state = None
@@ -182,13 +183,15 @@ def skip_skater():
     cur.execute("""
         SELECT id
         FROM patineurs
-        WHERE nom = ?
+        WHERE licence = ?
+          AND nom = ?
           AND prenom = ?
           AND club = ?
           AND ordre = ?
           AND categorie_id = ?
         LIMIT 1
     """, (
+        root.licence,
         root.nom,
         root.prenom,
         root.club,
@@ -277,6 +280,7 @@ else:  # Linux / Mac
 root.attributes("-fullscreen", True)
 root.configure(bg=BG)
 root.bind("<Escape>", lambda e: root.attributes("-fullscreen", False))
+root.licence = LICENCE
 root.nom = PATINEUR_NOM
 root.prenom = PATINEUR_PRENOM
 root.club = PATINEUR_CLUB
@@ -1183,13 +1187,14 @@ def sauvegarder_resultat():
     # ================== INSERT RESULTAT ==================
     cur.execute("""
         INSERT INTO resultats (
-            categorie_id, nom, prenom, club, ordre,
+            categorie_id, licence, nom, prenom, club, ordre,
             score_technique, score_composantes,
             penalites, score_total, medal
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         current_categorie_id,
+        root.licence,
         root.nom,
         root.prenom,
         root.club,
@@ -2289,7 +2294,7 @@ def evaluer_patineur_suivant():
     cur = conn.cursor()
 
     cur.execute("""
-        SELECT nom, prenom, club, ordre
+        SELECT licence, nom, prenom, club, ordre
         FROM patineurs
         WHERE categorie_id = ?
           AND ordre > ?
@@ -2305,9 +2310,10 @@ def evaluer_patineur_suivant():
         root.destroy()
         return
 
-    nom, prenom, club, ordre = suivant
+    licence, nom, prenom, club, ordre = suivant
 
     # Mise à jour CONTEXTE
+    root.licence = licence
     root.nom = nom
     root.prenom = prenom
     root.club = club

@@ -128,7 +128,7 @@ class DBEditor(QWidget):
         btn_save.clicked.connect(self.open_edit_window)
 
         # ================== VERSION LOGICIEL ==================
-        version = QLabel("v0.0.2 - 21/11/2026")
+        version = QLabel("v0.0.3 - 05/12/2026")
         version.setFont(QFont("Arial", 8))
 
         # ================== AJOUT LAYOUT ==================
@@ -246,12 +246,13 @@ class DBEditor(QWidget):
             return
 
         self.cur.execute("""
-            SELECT p.id, p.nom, p.prenom, p.club,
+            SELECT p.id, p.licence, p.nom, p.prenom, p.club,
                    r.id
             FROM patineurs p
             LEFT JOIN resultats r
             ON (
-                p.nom = r.nom
+                p.licence = r.licence
+                AND p.nom = r.nom
                 AND p.prenom = r.prenom
                 AND p.club = r.club
                 AND p.categorie_id = r.categorie_id
@@ -262,7 +263,7 @@ class DBEditor(QWidget):
 
         rows = self.cur.fetchall()
 
-        for pat_id, nom, prenom, club, resultat_id in rows:
+        for pat_id, licence, nom, prenom, club, resultat_id in rows:
 
             status = "✅ Évalué" if resultat_id else "❌ Non évalué"
 
@@ -464,6 +465,7 @@ class ResultEditWindow(QWidget):
                    c.categorie,
                    c.genre,
                    r.revise,
+                   r.licence,
                    r.nom,
                    r.prenom,
                    r.club,
@@ -481,12 +483,12 @@ class ResultEditWindow(QWidget):
 
         if result:
 
-            self.discipline, niveau, categorie, genre, revise, nom, prenom, club, score_technique, score_composantes, penalites, score_total = result
+            self.discipline, niveau, categorie, genre, revise, licence, nom, prenom, club, score_technique, score_composantes, penalites, score_total = result
 
             self.lbl_categorie.setText(
                 f"{self.discipline} | {niveau} | {categorie} | {genre}"
             )
-            self.lbl_nom.setText(f"{nom} {prenom} - {club}")
+            self.lbl_nom.setText(f"{nom} {prenom} - {club} - {licence}")
             self.lbl_result.setText(
                 f"Score technique: {score_technique} points   |    Score composantes: {score_composantes} points    |    Pénalités: {penalites} points    |    Score total : {score_total} points"
             )
