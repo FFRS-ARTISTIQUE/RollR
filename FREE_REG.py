@@ -2200,10 +2200,11 @@ def show_validation_popup():
         ]
 
         # ================== HEADER ==================
-        for col, val in enumerate([""] + list(labels_map.values())):
+
+        for col, val in enumerate([""] + list(labels_map.keys())):
             tk.Label(
                 composantes_frame,
-                text=val,
+                text="" if val == "" else labels_map[val],
                 font=("Arial", 10, "bold"),
                 fg="#cfd6e6",
                 bg=BG,
@@ -2213,6 +2214,7 @@ def show_validation_popup():
 
 
         # ================== LIGNES ==================
+
         for r, name in enumerate(names, start=1):
 
             tk.Label(
@@ -2225,7 +2227,13 @@ def show_validation_popup():
                 anchor="w"
             ).grid(row=r, column=0, padx=2, pady=6)
 
-            for c, val in enumerate(labels_map, start=1):
+            # Valeurs disponibles selon la composante
+            if name == "Attitudes":
+                valeurs = [0.5, 1, 2, 3]
+            else:
+                valeurs = list(labels_map.keys())
+
+            for c, val in enumerate(valeurs, start=1):
 
                 selected = composantes.get(name) == val
 
