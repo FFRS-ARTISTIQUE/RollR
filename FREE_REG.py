@@ -2372,7 +2372,7 @@ def show_assessment_details_popup():
             popup,
             "Footwork Sequence",
             state.pattern_foots_engine,
-            ["TrG", "TrD", "Mk", "Trois"]
+            ["TrG ou TrD", "Trois dehors", "Trois dedans", "Mk"]
         )
 
     # --- Frame pour les attitudes ---
