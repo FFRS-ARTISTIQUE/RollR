@@ -8,6 +8,7 @@ import socket
 import sqlite3
 import csv
 import subprocess
+import random
 from pathlib import Path
 
 # Tkinter
@@ -152,84 +153,523 @@ def init_db():
 
 init_db()
 
+
 def ouvrir_competition(comp_id, comp_name):
     refresh_display()
+
     popup = tk.Toplevel(root)
     popup.title(comp_name)
     popup.configure(bg=get("background_color"))
 
-    popup_width = 500
-    popup_height = 300
+    popup_width = 550
+    popup_height = 450
 
     x = (popup.winfo_screenwidth() // 2) - (popup_width // 2)
     y = (popup.winfo_screenheight() // 2) - (popup_height // 2)
-    popup.geometry(f"{popup_width}x{popup_height}+{x}+{y}")
 
+    popup.geometry(f"{popup_width}x{popup_height}+{x}+{y}")
     popup.transient(root)
     popup.grab_set()
 
     conn = sqlite3.connect(DB_FILE)
     cur = conn.cursor()
 
-    # Vérifie si la compétition a des catégories
+    BG = get("background_color")
+
+    # ==========================================
+    # FERMETURE
+    # ==========================================
+    def fermer():
+        conn.close()
+        popup.destroy()
+
+    popup.protocol("WM_DELETE_WINDOW", fermer)
+
+    # ==========================================
+    # RÉCUPÉRATION DES CATÉGORIES
+    # ==========================================
     cur.execute("""
-        SELECT COUNT(*)
+        SELECT
+            id,
+            discipline,
+            niveau,
+            categorie,
+            genre
         FROM categories
         WHERE competition_id = ?
+        ORDER BY discipline, niveau, categorie, genre
     """, (comp_id,))
-    nb_categories = cur.fetchone()[0]
 
+    categories = cur.fetchall()
+
+    # ==========================================
+    # TITRE
+    # ==========================================
     tk.Label(
         popup,
         text=comp_name,
         font=("Arial", 18, "bold"),
         fg="white",
-        bg=get("background_color")
-    ).pack(pady=20)
+        bg=BG
+    ).pack(pady=15)
 
-    # ===== SUPPRESSION UNIQUEMENT SI AUCUNE CATÉGORIE =====
-    if nb_categories == 0:
+    # ==========================================
+    # SUPPRESSION DE LA COMPÉTITION
+    # ==========================================
+    if not categories:
+
+        tk.Label(
+            popup,
+            text="Aucune catégorie associée.",
+            fg="#7ED957",
+            bg=BG,
+            font=("Arial", 12)
+        ).pack(pady=10)
+
         def supprimer_competition():
-            cur.execute("DELETE FROM competitions WHERE id = ?", (comp_id,))
+            if not messagebox.askyesno(
+                "Confirmation",
+                "Supprimer définitivement cette compétition ?"
+            ):
+                return
+
+            cur.execute(
+                "DELETE FROM competitions WHERE id = ?",
+                (comp_id,)
+            )
+
             conn.commit()
             conn.close()
             popup.destroy()
             refresh_display()
 
-        tk.Label(
-            popup,
-            text="Aucune catégorie liée → suppression possible",
-            fg="#7ED957",
-            bg=get("background_color"),
-            font=("Arial", 12)
-        ).pack(pady=10)
-
         tk.Button(
             popup,
             text="Supprimer la compétition",
             bg="#fc6c6c",
+            fg="black",
             font=("Arial", 12, "bold"),
             command=supprimer_competition
-        ).pack(pady=20)
+        ).pack(pady=15)
 
     else:
-        tk.Label(
-            popup,
-            text=f"{nb_categories} catégorie(s) associée(s)\nSuppression impossible",
-            fg="#fc6c6c",
-            bg=get("background_color"),
-            font=("Arial", 12)
-        ).pack(pady=20)
 
-        conn.close()
+        # ==========================================
+        # VÉRIFICATION DES RÉSULTATS
+        # ==========================================
+        cur.execute("""
+            SELECT COUNT(*)
+            FROM resultats r
+            JOIN categories ca ON ca.id = r.categorie_id
+            WHERE ca.competition_id = ?
+        """, (comp_id,))
+
+        nb_resultats = cur.fetchone()[0]
+
+        # ==========================================
+        # SUPPRESSION SI AUCUN PATINEUR ÉVALUÉ
+        # ==========================================
+        if nb_resultats == 0:
+
+            tk.Label(
+                popup,
+                text="Aucun patineur n'a été évalué.\n"
+                     "La suppression de la compétition est possible.",
+                fg="#7ED957",
+                bg=BG,
+                font=("Arial", 12)
+            ).pack(pady=10)
+
+            def supprimer_competition():
+                if not messagebox.askyesno(
+                    "Confirmation",
+                    "Supprimer la compétition et toutes ses catégories "
+                    "et ses patineurs ?"
+                ):
+                    return
+
+                try:
+                    cur.execute("""
+                        SELECT id
+                        FROM categories
+                        WHERE competition_id = ?
+                    """, (comp_id,))
+
+                    cat_ids = [row[0] for row in cur.fetchall()]
+
+                    for cid in cat_ids:
+                        cur.execute(
+                            "DELETE FROM patineurs WHERE categorie_id = ?",
+                            (cid,)
+                        )
+
+                        cur.execute(
+                            "DELETE FROM resultats WHERE categorie_id = ?",
+                            (cid,)
+                        )
+
+                    cur.execute(
+                        "DELETE FROM categories WHERE competition_id = ?",
+                        (comp_id,)
+                    )
+
+                    cur.execute(
+                        "DELETE FROM competitions WHERE id = ?",
+                        (comp_id,)
+                    )
+
+                    conn.commit()
+                    conn.close()
+                    popup.destroy()
+                    refresh_display()
+
+                except Exception as e:
+                    conn.rollback()
+                    messagebox.showerror(
+                        "Erreur",
+                        f"Impossible de supprimer la compétition :\n{e}"
+                    )
+
+            tk.Button(
+                popup,
+                text="Supprimer la compétition",
+                bg="#fc6c6c",
+                fg="black",
+                font=("Arial", 12, "bold"),
+                command=supprimer_competition
+            ).pack(pady=10)
+
+        else:
+            tk.Label(
+                popup,
+                text="Des patineurs ont déjà été évalués.\n"
+                     "Suppression impossible.",
+                fg="#fc6c6c",
+                bg=BG,
+                font=("Arial", 12)
+            ).pack(pady=10)
+
+        # ==========================================
+        # FONCTION : ÉTAT DES ORDRES DE PASSAGE
+        # ==========================================
+        def verifier_ordres():
+
+            cur.execute("""
+                SELECT
+                    ca.id,
+                    COUNT(p.id),
+                    COUNT(CASE WHEN p.ordre IS NOT NULL THEN 1 END)
+                FROM categories ca
+                LEFT JOIN patineurs p ON p.categorie_id = ca.id
+                WHERE ca.competition_id = ?
+                GROUP BY ca.id
+            """, (comp_id,))
+
+            donnees = cur.fetchall()
+
+            categories_incompletes = []
+
+            for cid, nb_patineurs, nb_ordonnes in donnees:
+
+                if nb_patineurs > 0 and nb_ordonnes != nb_patineurs:
+                    categories_incompletes.append(cid)
+
+            return categories_incompletes
+
+        # ==========================================
+        # CADRE D'INFORMATIONS
+        # ==========================================
+        info_frame = tk.Frame(popup, bg=BG)
+        info_frame.pack(pady=10)
+
+        def actualiser_interface():
+
+            for widget in info_frame.winfo_children():
+                widget.destroy()
+
+            incompletes = verifier_ordres()
+
+            cur.execute("""
+                SELECT COUNT(*)
+                FROM categories ca
+                JOIN patineurs p ON p.categorie_id = ca.id
+                WHERE ca.competition_id = ?
+            """, (comp_id,))
+
+            nb_patineurs = cur.fetchone()[0]
+            btn_frame = tk.Frame(popup, bg=BG)
+            btn_frame.pack(pady=15)
+            
+            if nb_patineurs == 0:
+
+                tk.Label(
+                    info_frame,
+                    text="Aucun patineur dans les catégories.",
+                    fg="#fc6c6c",
+                    bg=BG,
+                    font=("Arial", 12)
+                ).pack(pady=5)
+
+            elif incompletes:
+
+                tk.Label(
+                    info_frame,
+                    text=f"{len(incompletes)} catégorie(s) "
+                         "sans ordre de passage complet.",
+                    fg="#fc6c6c",
+                    bg=BG,
+                    font=("Arial", 12, "bold")
+                ).pack(pady=5)
+
+                tk.Label(
+                    info_frame,
+                    text="La génération concernera toutes les catégories.",
+                    fg="white",
+                    bg=BG,
+                    font=("Arial", 10)
+                ).pack(pady=5)
+        
+                tk.Button(
+                    btn_frame,
+                    text="Générer tous les ordres de passage",
+                    bg="#D95757",
+                    fg="black",
+                    font=("Arial", 11, "bold"),
+                    command=generer_ordres,
+                    width=35
+                ).pack(pady=7)
+            else:
+
+                tk.Label(
+                    info_frame,
+                    text="Tous les ordres de passage sont générés.",
+                    fg="#7ED957",
+                    bg=BG,
+                    font=("Arial", 12, "bold")
+                ).pack(pady=5)
+
+                tk.Button(
+                            btn_frame,
+                            text="Exporter tous les ordres de passage en PDF",
+                            bg="#7ED957",
+                            fg="black",
+                            font=("Arial", 11, "bold"),
+                            command=exporter_ordres_pdf,
+                            width=35
+                        ).pack(pady=7)
+
+        # ==========================================
+        # GÉNÉRER TOUS LES ORDRES DE PASSAGE
+        # ==========================================
+        
+        def generer_ordres():
+
+            if not messagebox.askyesno(
+                "Générer les ordres",
+                "Les ordres de passage de TOUTES les catégories "
+                "seront mélangés et remplacés.\n\nContinuer ?"
+            ):
+                return
+
+            try:
+                cur.execute("""
+                    SELECT id
+                    FROM categories
+                    WHERE competition_id = ?
+                """, (comp_id,))
+
+                cat_ids = [row[0] for row in cur.fetchall()]
+
+                total = 0
+
+                for cid in cat_ids:
+
+                    # Récupération des patineurs
+                    cur.execute("""
+                        SELECT id
+                        FROM patineurs
+                        WHERE categorie_id = ?
+                    """, (cid,))
+
+                    patineurs = cur.fetchall()
+
+                    # Étape 1 : libérer tous les anciens ordres
+                    cur.execute("""
+                        UPDATE patineurs
+                        SET ordre = NULL
+                        WHERE categorie_id = ?
+                    """, (cid,))
+
+                    # Étape 2 : mélanger aléatoirement
+                    random.shuffle(patineurs)
+
+                    # Étape 3 : attribuer les nouveaux ordres
+                    for ordre, (patineur_id,) in enumerate(
+                        patineurs,
+                        start=1
+                    ):
+                        cur.execute("""
+                            UPDATE patineurs
+                            SET ordre = ?
+                            WHERE id = ?
+                        """, (ordre, patineur_id))
+
+                    total += len(patineurs)
+
+                conn.commit()
+
+                actualiser_interface()
+                popup.destroy()
+                ouvrir_competition(comp_id, comp_name)
+
+                messagebox.showinfo(
+                    "Ordres de passage",
+                    f"Les ordres de passage ont été générés "
+                    f"pour toutes les catégories.\n\n"
+                    f"{total} patineur(s) concernés."
+                )
+
+            except Exception as e:
+                conn.rollback()
+
+                messagebox.showerror(
+                    "Erreur",
+                    f"Erreur lors de la génération :\n{e}"
+                )
+
+        # ==========================================
+        # EXPORT PDF : UNE PAGE PAR CATÉGORIE
+        # ==========================================
+        def exporter_ordres_pdf():
+
+            incompletes = verifier_ordres()
+
+            if incompletes:
+                messagebox.showwarning(
+                    "Ordres incomplets",
+                    "Tous les ordres de passage doivent être générés."
+                )
+                return
+
+            output_dir = filedialog.askdirectory(
+                title="Choisir le dossier du PDF"
+            )
+
+            if not output_dir:
+                return
+
+            filename = os.path.join(
+                output_dir,
+                f"Ordres_de_passage_{comp_name}.pdf"
+            )
+
+            try:
+                doc = SimpleDocTemplate(
+                    filename,
+                    pagesize=A4,
+                    rightMargin=40,
+                    leftMargin=40,
+                    topMargin=40,
+                    bottomMargin=40
+                )
+
+                styles = getSampleStyleSheet()
+                story = []
+
+                for index, (
+                    cid,
+                    discipline,
+                    niveau,
+                    categorie,
+                    genre
+                ) in enumerate(categories):
+
+                    if index > 0:
+                        story.append(PageBreak())
+
+                    story.append(Paragraph(
+                        f"<b>{comp_name}</b>",
+                        styles["Title"]
+                    ))
+
+                    story.append(Spacer(1, 10))
+
+                    story.append(Paragraph(
+                        f"<b>Ordre de passage</b><br/>"
+                        f"{discipline} - {niveau} - "
+                        f"{categorie} - {genre}",
+                        styles["Heading2"]
+                    ))
+
+                    story.append(Spacer(1, 20))
+
+                    cur.execute("""
+                        SELECT ordre, nom, prenom, club
+                        FROM patineurs
+                        WHERE categorie_id = ?
+                        ORDER BY ordre ASC
+                    """, (cid,))
+
+                    patineurs = cur.fetchall()
+
+                    table_data = [[
+                        "Rang",
+                        "Nom",
+                        "Prénom",
+                        "Club"
+                    ]]
+
+                    for ordre, nom, prenom, club in patineurs:
+                        table_data.append([
+                            ordre,
+                            nom,
+                            prenom,
+                            club
+                        ])
+
+                    table = Table(
+                        table_data,
+                        colWidths=[60, 140, 140, 140],
+                        repeatRows=1
+                    )
+
+                    table.setStyle(TableStyle([
+                        ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
+                        ("GRID", (0, 0), (-1, -1), 0.5, colors.black),
+                        ("ALIGN", (0, 0), (0, -1), "CENTER"),
+                        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                        ("FONTSIZE", (0, 0), (-1, -1), 9),
+                    ]))
+
+                    story.append(table)
+
+                doc.build(story)
+
+                messagebox.showinfo(
+                    "PDF",
+                    f"PDF généré avec succès :\n{filename}"
+                )
+
+            except Exception as e:
+                messagebox.showerror(
+                    "Erreur PDF",
+                    f"Impossible de générer le PDF :\n{e}"
+                )
+
+        actualiser_interface()
+
+
+    # ==========================================
+    # FERMER
+    # ==========================================
     tk.Button(
         popup,
-        text="Annuler",
+        text="Fermer",
         font=("Arial", 12, "bold"),
         bg="#fcfdff",
         fg="black",
-        command=lambda: popup.destroy()
-    ).pack(pady=10)
+        command=fermer
+    ).pack(pady=15)
 
 def ouvrir_categorie(cat_id, texte_categorie):
     refresh_display()
@@ -459,31 +899,89 @@ def ouvrir_categorie(cat_id, texte_categorie):
                     "CSV généré avec succès"
                 )
 
-            tk.Label(
-                popup,
-                text="Aucun résultat enregistré\nImpression autorisée",
-                fg="#7ED957",
-                bg=get("background_color"),
-                font=("Arial", 12)
-            ).pack(pady=10)
+            def ordre_passage():
+                cur.execute("""
+                    SELECT id
+                    FROM patineurs
+                    WHERE categorie_id = ?
+                """, (cat_id,))
 
-            tk.Button(
-                popup,
-                text="Exporter l'ordre de passage en PDF",
-                bg="#7ED957",
-                fg="black",
-                font=("Arial", 12, "bold"),
-                command=imprimer_pdf
-            ).pack(pady=10)
+                patineurs = cur.fetchall()
 
-            tk.Button(
-                popup,
-                text="Exporter l'ordre de passage en CSV",
-                bg="#58a6ff",
-                fg="black",
-                font=("Arial", 12, "bold"),
-                command=exporter_csv
-            ).pack(pady=10)
+                random.shuffle(patineurs)
+
+                for ordre, (patineur_id,) in enumerate(patineurs, start=1):
+                    cur.execute("""
+                        UPDATE patineurs
+                        SET ordre = ?
+                        WHERE id = ?
+                    """, (ordre, patineur_id))
+
+                conn.commit()
+                popup.destroy()
+                ouvrir_categorie(cat_id, texte_categorie)
+                messagebox.showinfo(
+                                    "ODP",
+                                    "Ordre de passage généré avec succès"
+                                )
+
+            cur.execute("""
+                SELECT ordre
+                FROM patineurs
+                WHERE categorie_id = ?
+                LIMIT 1
+            """, (cat_id,))
+
+            resultat = cur.fetchone()
+
+            ordre = resultat[0] if resultat else None
+
+            if ordre is not None:
+
+                tk.Label(
+                    popup,
+                    text="Aucun résultat enregistré\nImpression autorisée",
+                    fg="#7ED957",
+                    bg=get("background_color"),
+                    font=("Arial", 12)
+                ).pack(pady=10)
+
+                tk.Button(
+                    popup,
+                    text="Exporter l'ordre de passage en PDF",
+                    bg="#7ED957",
+                    fg="black",
+                    font=("Arial", 12, "bold"),
+                    command=imprimer_pdf
+                ).pack(pady=10)
+
+                tk.Button(
+                    popup,
+                    text="Exporter l'ordre de passage en CSV",
+                    bg="#58a6ff",
+                    fg="black",
+                    font=("Arial", 12, "bold"),
+                    command=exporter_csv
+                ).pack(pady=10)
+
+            else:
+
+                tk.Label(
+                    popup,
+                    text="Aucun résultat enregistré\nGénérer l'ordre de passage",
+                    fg="#7ED957",
+                    bg=get("background_color"),
+                    font=("Arial", 12)
+                ).pack(pady=10)
+
+                tk.Button(
+                    popup,
+                    text="Générer l'ordre de passage",
+                    bg="#D95757",
+                    fg="black",
+                    font=("Arial", 12, "bold"),
+                    command=ordre_passage
+                ).pack(pady=10)
 
         # ===============================
         # RESULTATS TERMINÉS
@@ -1204,14 +1702,7 @@ def creer_competition():
                         # ===== PARSE DISCIPLINE + NIVEAU =====
                         discipline = ""
                         niveau = ""
-                        print(
-                            "IMPORT :",
-                            discipline_raw,
-                            categorie,
-                            licence,
-                            genre,
-                            licence
-                        )
+
                         if "FREE" in discipline_raw:
                             discipline = "Freeskating"
                             if "1" in discipline_raw:
@@ -1873,6 +2364,7 @@ def evaluer_categorie():
             SELECT p.nom, p.prenom, p.club, p.ordre, p.licence
             FROM patineurs p
             WHERE p.categorie_id = ?
+              AND p.ordre IS NOT NULL
               AND NOT EXISTS (
                   SELECT 1 FROM resultats r
                   WHERE r.categorie_id = p.categorie_id
@@ -1885,8 +2377,8 @@ def evaluer_categorie():
         patineur = cur.fetchone()
         if not patineur:
             messagebox.showinfo(
-                "Catégorie terminée",
-                "Tous les patineurs ont été évalués."
+                "Catégorie ou Ordre de passage",
+                "Tous les patineurs ont été évalués ou l'ordre de passage n'a pas été effectué."
             )
             return
 
@@ -2614,9 +3106,20 @@ def refresh_display():
                 """, (cat_id,))
                 nb_resultats = cur.fetchone()[0]
 
+                cur.execute("""
+                                SELECT ordre
+                                FROM patineurs
+                                WHERE categorie_id = ?
+                                LIMIT 1
+                            """, (cat_id,))
+                
+                resultat = cur.fetchone()
+                
+                ordre = resultat[0] if resultat else None
+            
 
                 # COULEUR
-                if nb_patineurs == 0:
+                if nb_patineurs == 0 or ordre is None:
                     color = "red"
                 elif nb_resultats == nb_patineurs:
                     color = "#7ED957"  # catégorie entièrement évaluée
