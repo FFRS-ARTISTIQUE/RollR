@@ -3193,6 +3193,15 @@ def build_menu():
     )
     logo_label.image = logo_img  # IMPORTANT
     logo_label.pack(pady=(20, 20))
+    
+    # ===== Copyright ====
+    tk.Label(
+        left,
+        text="© 2026 – Développé par Gwendal BACHELOT – Tous droits réservés",
+        fg="#fcfdff",
+        bg=BG,
+        font=("Arial", 12)
+    ).pack(pady=10)
 
     # ===== Quitter =====
     tk.Button(
